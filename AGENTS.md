@@ -1,7 +1,5 @@
 # AGENTS.md
 
-This file provides guidance to AI coding agents (Claude Code, etc.) when working with code in this repository. CLAUDE.md is a symlink to this file.
-
 ## Core Principles (CRITICAL)
 
 **Less is more. The simplest solution is the best solution.** The action hierarchy for every change: **Delete > Replace > Add**.
@@ -29,38 +27,28 @@ After opening a PR:
 ## Commands
 
 ```bash
-# Install dependencies (use uv, never bare `pip install`); CI also adds `pytest ultralytics` and `--system`
-uv pip install -r requirements.txt pytest
-
-# Byte-compile every file — CI's first gate, catches syntax errors before tests (CI runs `uv run python -m compileall -q .`)
-python -m compileall -q .
-
-# Run all tests (CI runs `uv run pytest -q`)
-pytest -q
-
-# Single file / single test
-pytest tests/test_converters.py
+uv pip install -r requirements.txt pytest # CI also installs `ultralytics`; tests don't need it
+python -m compileall -q .                 # CI's first gate
+pytest -q                                 # whole suite, offline
 pytest tests/test_converters.py::test_coco_conversion_writes_keypoints -v
-
-# Format and lint (no in-repo config; Ultralytics Actions applies its own Ruff + docformatter settings)
-ruff format . && ruff check --fix .
 ```
 
-- CI (`ci.yml`) is a single job on `ubuntu-latest` / Python 3.11 (plus a daily 08:00 UTC schedule); it byte-compiles with `compileall`, then runs `pytest -q`. There is no test matrix; the README states Python 3.8+ but CI exercises only 3.11.
-- There is no `pyproject.toml`, `setup.py`, or in-repo Ruff config — this is a script collection, not an installable package, so `ruff`/`docformatter` run with Ultralytics Actions' own settings and the bot's output can differ from a bare local `ruff` run.
-- `tests/test_converters.py` calls the `convert_*` functions directly on synthetic `tmp_path` fixtures and never touches the network, so the suite runs fully offline.
+- CI (`ci.yml`): one job, `ubuntu-latest`, Python 3.11, plus a daily schedule. The README promises Python 3.8+, and the bot's Ruff runs with `--target-version py38` and `D` rules (every test function needs a docstring).
+- No `pyproject.toml`, `setup.py`, or in-repo Ruff config: this is a script collection, not a package. No `__version__`, no releases.
 
-## Architecture
+## Where to look
 
-JSON2YOLO is a small set of standalone scripts that convert third-party annotation JSON into Ultralytics YOLO label files under `--save-dir` (a `labels/` tree plus optional copied `images/`). COCO and LabelMe also write a dataset YAML; the legacy `infolks`/`vott`/`ath` converters instead emit Darknet-style `.names` and train/test split `.txt` files (INFOLKS and ATH also write a `.data` file, VoTT does not). It is superseded by `convert_coco()` in the main `ultralytics` package — the README banner points users there; this repo is maintained but no longer actively extended.
-
-- `general_json2yolo.py` — the entry point: `parse_args()` exposes `--source {COCO,LabelMe,infolks,vott,ath}` dispatched in `__main__`, and each source has a `convert_*_json` function. COCO and LabelMe are the actively-used paths (segments, keypoints, COCO RLE via `rle2polygon`, LabelMe base64 masks via `mask2points`, multi-part segment stitching via `merge_multi_segment`); `infolks`, `vott`, and `ath` are legacy converters kept for older workflows.
-- `labelbox_json2yolo.py` — a separate Labelbox converter (`convert`, `load_labelbox_json`); its `__main__` calls `convert()` with a hardcoded export filename rather than the CLI, and `load_labelbox_json` accepts a JSON list, a single JSON object, or newline-delimited JSON.
-- `utils.py` — the only shared module, imported by both scripts: `make_dirs` deletes and recreates the output dir on every run (so `--save-dir` is destructive), plus `exif_size`, the train/test split helpers, and `coco91_to_coco80_class`.
+- CLI and COCO/LabelMe/INFOLKS/VoTT/ATH converters → `general_json2yolo.py` (`parse_args()`, `--source` dispatch in `__main__`, one `convert_*_json` per source).
+- Labelbox → `labelbox_json2yolo.py` (no CLI; `__main__` calls `convert()` on a hardcoded export filename).
+- Shared helpers (`make_dirs`, `exif_size`, split helpers, `coco91_to_coco80_class`) → `utils.py`, imported by both scripts.
+- Tests → `tests/test_converters.py`: synthetic `tmp_path` JSON, exact label-string asserts, no network.
 
 ## Conventions
 
-- Every Python file starts with `# Ultralytics 🚀 AGPL-3.0 License - https://ultralytics.com/license` — Ultralytics Actions adds headers automatically; don't add or revert them manually.
-- Google-style docstrings; the Actions bot runs Ruff, docformatter, prettier (YAML/JSON/Markdown), and codespell on PRs and its formatting can differ from local — expect bot commits on the branch, and `git pull --rebase` before pushing more.
-- Tests are offline and deterministic: build synthetic COCO/LabelMe/VoTT JSON with `tmp_path` and assert exact label strings; Labelbox is covered only at the `load_labelbox_json` NDJSON-parse level, not full conversion — do not add tests that download weights or hit the network.
-- No package version and no release process — this is a script repo with no `__version__` to bump; there is nothing to publish.
+- Google-style docstrings. Ultralytics Actions adds the `# Ultralytics 🚀 AGPL-3.0 License` header to new files and pushes Ruff/docformatter/Prettier/codespell fixes to PRs; don't add headers by hand.
+
+## Pitfalls
+
+- `make_dirs` deletes and recreates `--save-dir` on every run; the README documents this.
+- COCO writes `labels/<json-stem minus instances_>/…` plus one `<json-stem>.yaml` per input file; LabelMe writes `data.yaml` and copies images; INFOLKS/VoTT/ATH write Darknet-style `.names`/split `.txt` files (INFOLKS and ATH also a `.data` file).
+- The repo is superseded by `ultralytics.data.converter.convert_coco()` (README banner) and is no longer actively extended.
