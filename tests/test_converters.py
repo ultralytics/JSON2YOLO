@@ -213,6 +213,7 @@ def test_vott_conversion_uses_path_outputs(tmp_path):
 
 
 def test_split_keeps_rounded_remainder_and_single_index(tmp_path):
+    """Verify split helpers keep the rounded remainder and handle a single item."""
     train, test, val = split_indices(range(5), train=0.5, test=0.5, validate=0, shuffle=False)
     assert [part.tolist() for part in (train, test, val)] == [[0, 1], [2, 3, 4], []]
     split_files(str(tmp_path / "files"), ["image.jpg"])
@@ -224,6 +225,7 @@ def test_split_keeps_rounded_remainder_and_single_index(tmp_path):
 
 
 def test_ath_conversion_writes_single_image_split(tmp_path):
+    """Verify ATH conversion writes labels and a train split for a single image."""
     source = tmp_path / "src"
     source.mkdir()
     Image.new("RGB", (200, 100)).save(source / "im1.jpg")
@@ -247,6 +249,7 @@ def test_ath_conversion_writes_single_image_split(tmp_path):
 
 @pytest.mark.parametrize("orientation", [5, 6, 7, 8])
 def test_exif_size_accounts_for_transposed_images(tmp_path, orientation):
+    """Verify exif_size swaps width and height for transposed EXIF orientations."""
     path = tmp_path / "image.jpg"
     exif = Image.Exif()
     exif[274] = orientation
